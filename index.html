@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>CoasterRoom XR — Mixed Reality Roller Coaster Builder &amp; First-Person Rider</title>
+    <meta
+      name="description"
+      content="Design, sculpt, and ride a glowing Mixed Reality roller coaster right in your room with WebXR passthrough, neon hand tracking, vertical loops, wormhole portals, and First-Person Ride Mode."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2309131c'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2300e5ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='14' r='5' fill='%2322ff66'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- Live Webcam AR backdrop (shown in Live Camera AR mode behind transparent WebGL) -->
+    <video id="ar-camera-feed" class="ar-camera-feed" playsinline muted hidden></video>
+
+    <!-- Main 3D / WebXR Canvas Stage -->
+    <main id="xr-stage" class="xr-stage" aria-label="Mixed Reality Roller Coaster 3D Scene">
+      <canvas id="scene-canvas" class="scene-canvas"></canvas>
+      <canvas id="speed-lines-canvas" class="speed-lines-canvas" aria-hidden="true"></canvas>
+    </main>
+
+    <!-- Spatial Glass DOM Overlay (also used as WebXR dom-overlay root!) -->
+    <div id="xr-overlay" class="xr-overlay">
+      <!-- Compact Top Telemetry & Environment Header -->
+      <header class="hud-top">
+        <div class="brand-cluster">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1 class="brand-title">CoasterRoom <span class="brand-xr">XR</span></h1>
+        </div>
+
+        <section class="telemetry-strip" aria-label="Live Coaster Telemetry">
+          <div class="stat-cell">
+            <span class="stat-label">SPEED</span>
+            <span class="stat-value"><strong id="stat-speed">0</strong> <small>km/h</small></span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">G-FORCE</span>
+            <span class="stat-value"><strong id="stat-gforce">1.0</strong><small>G</small></span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">THRILL</span>
+            <span class="stat-value stat-accent"><strong id="stat-thrill">7.5</strong><small>/10</small></span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">RINGS</span>
+            <span class="stat-value stat-gold">
+              <strong id="stat-rings">0/0</strong>
+              <small id="stat-score">0 pts</small>
+            </span>
+          </div>
+        </section>
+
+        <div class="env-actions">
+          <button
+            type="button"
+            id="btn-webxr"
+            class="hud-pill hud-pill-xr"
+            title="Launch WebXR Mixed Reality Passthrough (Quest 3 / Android AR)"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="7" width="20" height="10" rx="3" />
+              <path d="M9 17l2-3h2l2 3" />
+            </svg>
+            <span>Enter MR</span>
+          </button>
+          <button
+            type="button"
+            id="btn-webcam-ar"
+            class="hud-pill"
+            aria-pressed="false"
+            title="Use live camera feed as AR room backdrop"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+            <span>Camera AR</span>
+          </button>
+          <button
+            type="button"
+            id="btn-mute"
+            class="hud-icon-btn"
+            aria-label="Toggle sound"
+            aria-pressed="false"
+            title="Toggle sound"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Live Status Toast / Screen Reader Announcement Region -->
+      <p id="status-toast" class="status-toast" role="status" aria-live="polite">
+        Drag any glowing white node to sculpt your room coaster, or press Ride to jump in!
+      </p>
+
+      <!-- Draw-Mode Floating Elevation Helper (only visible while drawing track) -->
+      <div id="draw-helper" class="draw-helper" hidden>
+        <span class="draw-dot" aria-hidden="true"></span>
+        <span>Click room to place track</span>
+        <span class="draw-sep" aria-hidden="true">·</span>
+        <button type="button" id="btn-elev-down" class="mini-btn" aria-label="Lower track height">−</button>
+        <span class="elev-readout">Height <strong id="elev-value">0.85m</strong></span>
+        <button type="button" id="btn-elev-up" class="mini-btn" aria-label="Raise track height">+</button>
+        <button type="button" id="btn-close-loop" class="mini-btn mini-btn-accent">Auto-Close Loop</button>
+      </div>
+
+      <!-- First-Person Ride Quick Exit Pill (visible in First-Person / Chase) -->
+      <div id="ride-banner" class="ride-banner" hidden>
+        <button type="button" id="btn-exit-ride" class="hud-pill hud-pill-ride-exit">
+          Exit Ride (Esc / R)
+        </button>
+        <button type="button" id="btn-horizon-lock" class="hud-pill" aria-pressed="false">
+          Horizon Comfort
+        </button>
+      </div>
+
+      <!-- Compact Bottom Spatial Control Toolbar (WCAG Toolbar + focusgroup) -->
+      <nav class="hud-bottom" aria-label="Coaster Builder Controls">
+        <div
+          id="main-toolbar"
+          class="toolbar-dock"
+          role="toolbar"
+          focusgroup="toolbar wrap"
+          aria-label="Track builder and ride controls"
+          aria-controls="scene-canvas"
+        >
+          <!-- Primary Ride / Camera Group -->
+          <div role="group" aria-label="Camera and Ride Mode" class="toolbar-group">
+            <button
+              type="button"
+              id="btn-ride-fp"
+              class="tool-btn tool-btn-hero"
+              aria-pressed="false"
+              title="Shrink into the front seat and ride your coaster (R)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polygon points="5 3 19 12 5 21 5 3" />
+              </svg>
+              <span>Ride 1st Person</span>
+            </button>
+            <button
+              type="button"
+              id="btn-chase-cam"
+              class="tool-btn"
+              aria-pressed="false"
+              title="Cinematic trailing drone camera (3)"
+            >
+              <span>Chase Cam</span>
+            </button>
+            <button
+              type="button"
+              id="btn-play-pause"
+              class="tool-btn"
+              aria-pressed="false"
+              title="Pause or resume coaster train (Space)"
+            >
+              <span id="play-pause-label">Pause</span>
+            </button>
+          </div>
+
+          <span role="separator" aria-orientation="vertical" class="toolbar-sep"></span>
+
+          <!-- Track Sculpting Group -->
+          <div role="group" aria-label="Track Builder" class="toolbar-group">
+            <button
+              type="button"
+              id="btn-draw-mode"
+              class="tool-btn tool-btn-draw"
+              aria-pressed="false"
+              title="Draw and extend coaster track through your room (D)"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+              <span>Draw Track</span>
+            </button>
+            <button
+              type="button"
+              id="btn-special-pieces"
+              class="tool-btn"
+              popovertarget="popover-special"
+              title="Stamp loops, turbo boosts, chain lifts, corkscrews, and portals"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M12 8v8M8 12h8" />
+              </svg>
+              <span>Special Pieces</span>
+            </button>
+            <button
+              type="button"
+              id="btn-undo"
+              class="tool-btn"
+              title="Undo last track node (Z)"
+            >
+              <span>Undo</span>
+            </button>
+            <button
+              type="button"
+              id="btn-new-track"
+              class="tool-btn"
+              title="Clear track and start fresh from the wooden station"
+            >
+              <span>New</span>
+            </button>
+          </div>
+
+          <span role="separator" aria-orientation="vertical" class="toolbar-sep"></span>
+
+          <!-- Presets, Themes & Help Popover Triggers -->
+          <div role="group" aria-label="Presets and Settings" class="toolbar-group">
+            <button
+              type="button"
+              id="btn-presets"
+              class="tool-btn"
+              popovertarget="popover-presets"
+              title="Load preset room coasters or save your creation"
+            >
+              <span>Tracks</span>
+            </button>
+            <button
+              type="button"
+              id="btn-themes"
+              class="tool-btn"
+              popovertarget="popover-themes"
+              title="Switch visual theme and MR tools"
+            >
+              <span>Theme</span>
+            </button>
+            <button
+              type="button"
+              id="btn-help"
+              class="tool-btn"
+              popovertarget="popover-help"
+              aria-label="Controls guide"
+              title="Controls and Quest XR guide"
+            >
+              <span>?</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Popover: Special Track Pieces & Selected Node Painting -->
+      <section id="popover-special" class="spatial-popover" popover aria-label="Special Track Pieces">
+        <div class="popover-head">
+          <h2>Stamp Special Pieces</h2>
+          <button type="button" class="popover-close" popovertarget="popover-special" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
+        <p class="popover-hint">Auto-attaches smoothly to the end of your track.</p>
+        <div class="piece-grid">
+          <button type="button" class="piece-card" data-stamp="loop">
+            <strong>360° Vertical Loop</strong>
+            <small>Clothoid loop + boost lead-in</small>
+          </button>
+          <button type="button" class="piece-card" data-stamp="boost">
+            <strong>Turbo Boost Pad</strong>
+            <small>High-speed chevron launch</small>
+          </button>
+          <button type="button" class="piece-card" data-stamp="lift">
+            <strong>Chain Lift Hill</strong>
+            <small>Clacking steep climb crest</small>
+          </button>
+          <button type="button" class="piece-card" data-stamp="corkscrew">
+            <strong>Zero-G Corkscrew</strong>
+            <small>Full 360° barrel-roll twist</small>
+          </button>
+          <button type="button" class="piece-card piece-card-wide" data-stamp="portal">
+            <strong>Glowing Wormhole Portal Pair</strong>
+            <small>Plunge in Portal A -> warp burst out of Portal B!</small>
+          </button>
+        </div>
+
+        <hr class="popover-divider" />
+        <div class="paint-row">
+          <span class="paint-label">Paint Selected Node:</span>
+          <div class="paint-buttons">
+            <button type="button" class="mini-btn" data-paint="normal">Normal</button>
+            <button type="button" class="mini-btn" data-paint="boost">Boost</button>
+            <button type="button" class="mini-btn" data-paint="lift">Lift</button>
+            <button type="button" class="mini-btn" data-paint="brake">Brake</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Popover: Presets & Save / Load -->
+      <section id="popover-presets" class="spatial-popover" popover aria-label="Coaster Presets and Saved Tracks">
+        <div class="popover-head">
+          <h2>Room Coaster Tracks</h2>
+          <button type="button" class="popover-close" popovertarget="popover-presets" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
+        <div id="preset-list" class="preset-list"></div>
+
+        <hr class="popover-divider" />
+        <div class="save-bar">
+          <input
+            type="text"
+            id="save-track-name"
+            class="save-input"
+            placeholder="Name your room coaster..."
+            maxlength="36"
+            aria-label="Track name to save"
+          />
+          <button type="button" id="btn-save-track" class="mini-btn mini-btn-accent">Save</button>
+        </div>
+        <div id="saved-list" class="saved-list"></div>
+      </section>
+
+      <!-- Popover: Visual Themes & XR Tools -->
+      <section id="popover-themes" class="spatial-popover" popover aria-label="Visual Themes and Room Tools">
+        <div class="popover-head">
+          <h2>Visual Style &amp; Room</h2>
+          <button type="button" class="popover-close" popovertarget="popover-themes" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
+        <div class="theme-grid">
+          <button type="button" class="theme-chip" data-theme="neon-mr" aria-pressed="true">
+            <span class="swatch swatch-neon"></span>
+            <span>Neon MR</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="theme-park" aria-pressed="false">
+            <span class="swatch swatch-park"></span>
+            <span>Classic Park</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="cyber-synth" aria-pressed="false">
+            <span class="swatch swatch-solar"></span>
+            <span>Solar Holo</span>
+          </button>
+        </div>
+        <hr class="popover-divider" />
+        <div class="room-tools">
+          <button type="button" id="btn-anchor-station" class="mini-btn">Anchor Station to XR Surface</button>
+          <button type="button" id="btn-reset-view" class="mini-btn">Reset Camera</button>
+          <button type="button" id="btn-auto-close-alt" class="mini-btn mini-btn-accent">Auto-Close Loop</button>
+        </div>
+      </section>
+
+      <!-- Popover: Quick Controls & XR Guide -->
+      <section id="popover-help" class="spatial-popover" popover aria-label="Controls and Mixed Reality Guide">
+        <div class="popover-head">
+          <h2>How to Build &amp; Ride</h2>
+          <button type="button" class="popover-close" popovertarget="popover-help" popovertargetaction="hide" aria-label="Close">×</button>
+        </div>
+        <ul class="help-list">
+          <li><strong>Sculpt Any Node:</strong> Drag any glowing white sphere in 3D. Hold <kbd>Shift</kbd> + drag or scroll wheel (or <kbd>Q</kbd>/<kbd>E</kbd>) to raise/lower height.</li>
+          <li><strong>Draw New Path:</strong> Click <em>Draw Track</em> (<kbd>D</kbd>), move cursor to preview the neon-green rail &amp; cyan supports, click to place, and snap back to the wooden station!</li>
+          <li><strong>Ride 1st Person:</strong> Press <kbd>R</kbd> or click <em>Ride 1st Person</em> to shrink into the front seat!</li>
+          <li><strong>Meta Quest 3 / XR Headset:</strong> Tap <em>Enter MR</em> for color passthrough + glowing cyan hand tracking — pinch thumb &amp; index finger to pull track segments in mid-air!</li>
+          <li><strong>Laptop / Phone AR:</strong> Tap <em>Camera AR</em> to float your roller coaster over your live camera feed.</li>
+        </ul>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

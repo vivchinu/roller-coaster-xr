@@ -1,0 +1,23 @@
+{
+  "name": "roller-coaster-xr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mixed Reality Roller Coaster builder and first-person rider powered by Three.js and WebXR",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "dev:https": "VITE_HTTPS=1 vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@oddbird/popover-polyfill": "^0.7.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "@vitejs/plugin-basic-ssl": "^2.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}
